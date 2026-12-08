@@ -1,0 +1,1 @@
+{"name":"pr7-registration","private":true,"scripts":{"test":"playwright test","report":"playwright show-report"},"devDependencies":{"@playwright/test":"1.55.0"}}
