@@ -5,7 +5,7 @@ module.exports = defineConfig({
   workers: 1,
   reporter: [['list'], ['html', { open: 'never' }]],
   use: {
-    baseURL: 'http://127.0.0.1:33007',
+    baseURL: 'http://localhost:3000',
     browserName: 'chromium',
     locale: 'en-US',
     screenshot: 'only-on-failure',

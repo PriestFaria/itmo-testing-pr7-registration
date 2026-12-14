@@ -5,56 +5,101 @@ const password = 'SamplePass123';
 const submit = '#registerButton';
 
 test.beforeEach(async ({ page }) => {
-  await page.goto('/#/register');
-  await expect(page.locator('#emailControl')).toBeVisible();
-  const dismiss = page.getByRole('button', { name: /close welcome banner/i });
-  await dismiss.click();
-  const cookies = page.getByRole('button', { name: /dismiss cookie message/i });
-  await cookies.click();
+  const [questions] = await Promise.all([
+    page.waitForResponse('**/api/SecurityQuestions/'),
+    page.goto('/#/register')
+  ]);
+  expect(questions.ok()).toBeTruthy();
+  await questions.finished();
+  await page.getByRole('button', { name: /close welcome banner/i }).click();
+  await page.getByRole('button', { name: /dismiss cookie message/i }).click();
 });
 
-async function fillForm(page, chooseQuestion = true) {
-  await page.locator('#emailControl').fill('pr7-' + randomUUID() + '@example.test');
-  await page.locator('#passwordControl').fill(password);
-  await page.locator('#repeatPasswordControl').fill(password);
-  if (chooseQuestion) {
-    await page.getByRole('combobox').click();
-    await page.getByRole('option').first().click();
-  }
-  await page.locator('#securityAnswerControl').fill('Synthetic answer');
+async function selectQuestion(page) {
+  await page.getByRole('combobox').click();
+  await page.getByRole('option').first().click();
 }
 
-test('REG-01 Успешная регистрация', async ({ page }) => {
-  await fillForm(page);
+async function fillForm(page, chooseQuestion = true) {
+  const email = 'pr7-' + randomUUID() + '@example.test';
+  await page.locator('#emailControl').fill(email);
+  await page.locator('#passwordControl').fill(password);
+  await page.locator('#repeatPasswordControl').fill(password);
+  if (chooseQuestion) await selectQuestion(page);
+  await page.locator('#securityAnswerControl').fill('Demo answer');
+  return email;
+}
+
+test('REG-01 Регистрация и вход под новым адресом', async ({ page }) => {
+  const email = await fillForm(page);
   await page.locator(submit).click();
   await expect(page).toHaveURL(/#\/login$/);
   await expect(page.getByText(/registration completed successfully/i)).toBeVisible();
+  await page.getByLabel('Text field for the login email').fill(email);
+  await page.getByLabel('Text field for the login password').fill(password);
+  await page.getByRole('button', { name: 'Login', exact: true }).click();
+  await expect(page).toHaveURL(/#\/search$/);
+  await page.locator('#navbarAccount').click();
+  await expect(page.getByRole('menuitem').filter({ hasText: email })).toBeVisible();
 });
 
-for (const [title, field, value] of [
-  ['REG-02 Обязательный email', 'emailControl', ''],
-  ['REG-03 Формат email', 'emailControl', 'sample.example.test'],
-  ['REG-04 Короткий пароль', 'passwordControl', 'abcd'],
-  ['REG-05 Подтверждение отличается', 'repeatPasswordControl', 'Different123'],
-  ['REG-06 Обязательный ответ', 'securityAnswerControl', '']
+for (const [title, field, value, message] of [
+  ['REG-02 Пустой email', 'emailControl', '', 'Please provide an email address.'],
+  ['REG-03 Email без @', 'emailControl', 'sample.example.test', 'Email address is not valid.'],
+  ['REG-05 Несовпадение паролей', 'repeatPasswordControl', 'Different123', 'Passwords do not match'],
+  ['REG-06 Пустой ответ', 'securityAnswerControl', '', 'Please provide an answer to your security question.']
 ]) {
   test(title, async ({ page }) => {
     await fillForm(page);
-    await expect(page.locator(submit)).toBeEnabled();
     const input = page.locator('#' + field);
+    const valid = await input.inputValue();
+    const error = page.locator('mat-form-field').filter({ has: input }).locator('mat-error');
+    await expect(page.locator(submit)).toBeEnabled();
     await input.fill(value);
-    if (field === 'passwordControl') await page.locator('#repeatPasswordControl').fill(value);
-    await input.focus();
     await input.blur();
-    await expect(page.locator('mat-form-field').filter({ has: input }).locator('mat-error')).toBeVisible();
+    await expect(error).toHaveText(message);
+    await expect(error).toBeVisible();
     await expect(page.locator(submit)).toBeDisabled();
+    await input.fill(valid);
+    await input.blur();
+    await expect(error).toBeHidden();
+    await expect(page.locator(submit)).toBeEnabled();
   });
 }
+
+test('REG-04 Нижняя граница пароля', async ({ page }) => {
+  await fillForm(page);
+  const input = page.locator('#passwordControl');
+  const repeat = page.locator('#repeatPasswordControl');
+  const error = page.locator('mat-form-field').filter({ has: input }).locator('mat-error');
+  await input.fill('Ab12');
+  await repeat.fill('Ab12');
+  await expect(error).toHaveText('Password must be 5-40 characters long.');
+  await expect(error).toBeVisible();
+  await expect(page.locator(submit)).toBeDisabled();
+  await input.fill('Ab123');
+  await repeat.fill('Ab123');
+  await expect(error).toBeHidden();
+  await expect(page.locator(submit)).toBeEnabled();
+});
 
 test('REG-07 Обязательный контрольный вопрос', async ({ page }) => {
   await fillForm(page, false);
   await expect(page.locator(submit)).toBeDisabled();
-  await page.getByRole('combobox').click();
-  await page.getByRole('option').first().click();
+  await selectQuestion(page);
+  await expect(page.locator(submit)).toBeEnabled();
+});
+
+test('REG-08 Верхняя граница пароля', async ({ page }) => {
+  await fillForm(page);
+  const input = page.locator('#passwordControl');
+  const limit = 'Ab12'.repeat(10);
+  await input.fill(limit);
+  await page.locator('#repeatPasswordControl').fill(limit);
+  await expect(input).toHaveValue(limit);
+  await expect(page.locator(submit)).toBeEnabled();
+  await input.press('End');
+  await input.press('Z');
+  await expect(input).toHaveValue(limit);
   await expect(page.locator(submit)).toBeEnabled();
 });
